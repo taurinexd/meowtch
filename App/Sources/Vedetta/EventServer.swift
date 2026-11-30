@@ -115,12 +115,52 @@ final class EventServer: @unchecked Sendable {
         Task.detached { [handler] in
             defer { close(client) }
             guard let data = Self.readLine(from: client, maxBytes: 4 << 20) else { return }
-            var out = await handler(data)
+            // A blocking request (approval, question) can outlive its hook:
+            // Claude Code may kill the bridge while we wait. Watch for the
+            // peer going away and cancel the handler, so a cancellation-
+            // aware flow (the notch question) can drop its orphaned card
+            // instead of accepting an answer nobody will read.
+            let work = Task { await handler(data) }
+            let watch = Task.detached {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled { return }
+                    if Self.peerClosed(client) {
+                        work.cancel()
+                        return
+                    }
+                }
+            }
+            var out = await work.value
+            watch.cancel()
             out.append(0x0A)
-            out.withUnsafeBytes { raw in
-                _ = write(client, raw.baseAddress, raw.count)
+            let written = out.withUnsafeBytes { raw in
+                write(client, raw.baseAddress, raw.count)
+            }
+            if written != out.count, out.count > 3 {
+                QuestionLog.note(
+                    "reply-not-delivered", session: "-",
+                    "bytes=\(out.count) written=\(written) errno=\(errno)"
+                )
             }
         }
+    }
+
+    /// True once the bridge closed its end. The bridge half-closes its write
+    /// side right after sending, so the read side already shows EOF; the
+    /// write filter's EV_EOF is what tells a gone peer from a waiting one.
+    private static func peerClosed(_ fd: Int32) -> Bool {
+        let kq = kqueue()
+        guard kq >= 0 else { return false }
+        defer { close(kq) }
+        var change = kevent(
+            ident: UInt(fd), filter: Int16(EVFILT_WRITE), flags: UInt16(EV_ADD),
+            fflags: 0, data: 0, udata: nil
+        )
+        var event = kevent()
+        var zero = timespec(tv_sec: 0, tv_nsec: 0)
+        let count = kevent(kq, &change, 1, &event, 1, &zero)
+        return count > 0 && (event.flags & UInt16(EV_EOF)) != 0
     }
 
     /// Reads until newline or EOF, bounded by maxBytes.

@@ -147,7 +147,11 @@ enum EventDispatcher {
         if ["PostToolUse", "Stop", "StopFailure", "SessionEnd", "UserPromptSubmit"].contains(name) {
             ApprovalCenter.shared.resolveStale(sessionId: sessionId)
             // The question's picker is done (answered anywhere) or abandoned.
-            QuestionStore.shared.dismiss(sessionId: sessionId)
+            QuestionStore.shared.dismiss(
+                sessionId: sessionId,
+                reason: "\(name) tool=\(event["tool_name"] as? String ?? "-")"
+                    + " agent=\(event["agent_id"] as? String ?? "main")"
+            )
         }
 
         // A fresh process run (startup/resume — NOT compact, which keeps
@@ -227,7 +231,11 @@ enum EventDispatcher {
             store.clearApprovalState(id: sessionId)
             // Abandoned (nil): reply "{}" so the bridge stays silent and
             // Claude Code falls back to its own picker.
-            guard let answers, var updatedInput = toolInput else { return Data("{}".utf8) }
+            guard let answers, var updatedInput = toolInput else {
+                QuestionLog.note("reply-empty", session: sessionId)
+                return Data("{}".utf8)
+            }
+            QuestionLog.note("reply-allow", session: sessionId, "answers=\(answers.count)")
             updatedInput["answers"] = answers
             let reply: [String: Any] = [
                 "hookSpecificOutput": [

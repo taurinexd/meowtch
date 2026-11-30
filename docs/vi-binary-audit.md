@@ -818,3 +818,12 @@ attivante: l'app dell'utente resta attiva). Il monitor diventa **locale**, solo 
 `NotchPanel`, e consuma l'Invio quando la domanda è pronta; altrimenti lo lascia al campo di
 testo (avanza il wizard). Alla risoluzione `returnKeyboardFocus` restituisce la tastiera.
 Comando socket nuovo `questions` (domande live, `canSubmit`, `panelIsKey`) per le verifiche.
+
+## Pass 15 — Risposte dal notch perse col solo mouse (2026-11-30)
+
+- Segnalazione: risposta scelta e inviata col mouse dal notch, non presa dalla sessione. Il fix di Pass 14 (Invio) non copre questo caso.
+- Dati: nei transcript, l'allegato `hook_permission_decision` distingue la risposta arrivata dall'hook da quella del picker nativo. Dal 24/11: 31 HOOK, 48 NATIVE. Nessuna correlazione con versione CLI (2.1.328 accetta `updatedInput.answers`, provato), permission mode, blocchi dello Stop hook, freccia nel terminale (provata).
+- Non riprodotto in 4 prove pulite (clic su opzione + «Invia»).
+- Punto debole trovato: se Claude Code chiude il bridge mentre la domanda è aperta, la scheda restava nel notch e «Invia» scriveva su una connessione chiusa, senza errore.
+- Fix: `EventServer` controlla ogni secondo la chiusura del peer (kqueue `EVFILT_WRITE` + `EV_EOF`; POLLHUP non distingue half-close da close) e annulla il task; `QuestionStore.awaitAnswer` reagisce all'annullamento togliendo la scheda. Provato: bridge ucciso → scheda tolta in 2 s.
+- Traccia: `~/.vedetta/logs/questions.log` (solo metadati: arrive, select, resolve, dismiss con evento/tool/agent, reply-allow/empty, reply-not-delivered). Al prossimo caso si legge da lì.

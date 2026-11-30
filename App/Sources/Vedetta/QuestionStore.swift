@@ -82,7 +82,10 @@ final class QuestionStore: ObservableObject {
 
     /// Abandons the prompt: replies "allow" with empty answers, so Claude Code
     /// records "the user did not answer" and moves on.
-    func skip(sessionId: String) { resolve(sessionId: sessionId, answers: [:]) }
+    func skip(sessionId: String) {
+        QuestionLog.note("skip", session: sessionId)
+        resolve(sessionId: sessionId, answers: [:])
+    }
 
     /// A suspended AskUserQuestion hook, keyed by session. It resumes with the
     /// answers record (question text → chosen label(s)) once the user answers
@@ -91,6 +94,10 @@ final class QuestionStore: ObservableObject {
     /// continuation is what keeps the bridge blocked meanwhile.
     private var continuations: [String: CheckedContinuation<[String: [String]]?, Never>] = [:]
 
+    /// Which prompt a session's continuation belongs to, so a late
+    /// cancellation of a superseded prompt never drops its successor.
+    private var generations: [String: UUID] = [:]
+
     /// Presents the question in the notch and SUSPENDS until the user answers
     /// from there. Returns the answers record for `updatedInput.answers`
     /// (`{ question text: [chosen labels] }` — Claude Code joins the array
@@ -98,21 +105,42 @@ final class QuestionStore: ObservableObject {
     /// nil if the question was abandoned before an answer.
     func awaitAnswer(sessionId: String, questions: [Question]) async -> [String: [String]]? {
         // A second prompt for the same session supersedes the first.
-        continuations.removeValue(forKey: sessionId)?.resume(returning: nil)
+        if let previous = continuations.removeValue(forKey: sessionId) {
+            QuestionLog.note("superseded", session: sessionId)
+            previous.resume(returning: nil)
+        }
         live.removeAll { $0.sessionId == sessionId }
         live.append(Live(id: sessionId, sessionId: sessionId, questions: questions))
         questionIndex[sessionId] = 0
+        let generation = UUID()
+        generations[sessionId] = generation
+        QuestionLog.note("arrive", session: sessionId, "questions=\(questions.count)")
         onArrival?()
-        return await withCheckedContinuation { continuation in
-            continuations[sessionId] = continuation
+        // The hook can die while we wait (Claude Code killed the bridge):
+        // the event server cancels this task, and the card goes with it,
+        // so a click on Invia never answers into a closed connection.
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                continuations[sessionId] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in
+                let store = QuestionStore.shared
+                guard store.generations[sessionId] == generation else { return }
+                store.dismiss(sessionId: sessionId, reason: "hook-closed")
+            }
         }
     }
 
-    func dismiss(sessionId: String) {
+    /// Drops the session's card and unblocks its hook with nil. `reason`
+    /// (the hook event that triggered it) goes to the question log.
+    func dismiss(sessionId: String, reason: String) {
         // dismiss fires on every PostToolUse/Stop for ANY session, so only
         // signal a resolve when a question was actually live here — otherwise
         // routine background activity would keep collapsing the panel.
         let hadQuestion = live.contains { $0.sessionId == sessionId }
+        if hadQuestion { QuestionLog.note("dismiss", session: sessionId, reason) }
+        generations[sessionId] = nil
         live.removeAll { $0.sessionId == sessionId }
         selections[sessionId] = nil
         freeText[sessionId] = nil
@@ -200,6 +228,7 @@ final class QuestionStore: ObservableObject {
         }
         forSession[questionIndex] = chosen
         selections[sessionId] = forSession
+        QuestionLog.note("select", session: sessionId, "q=\(questionIndex) option=\(optionIndex)")
         onSelect?()
     }
 
@@ -240,7 +269,10 @@ final class QuestionStore: ObservableObject {
     /// option LABELS as an array — Claude Code joins the array comma-
     /// separated, so a single-select is a one-element array.
     func submit(sessionId: String) {
-        guard let live = first(for: sessionId), canSubmit(sessionId: sessionId) else { return }
+        guard let live = first(for: sessionId), canSubmit(sessionId: sessionId) else {
+            QuestionLog.note("submit-ignored", session: sessionId, "live=\(first(for: sessionId) != nil)")
+            return
+        }
         let chosen = selections[sessionId] ?? [:]
         let typed = freeText[sessionId] ?? [:]
 
@@ -259,6 +291,11 @@ final class QuestionStore: ObservableObject {
     /// notch state resets to running as the reducer's PostToolUse would.
     private func resolve(sessionId: String, answers: [String: [String]]?) {
         let continuation = continuations.removeValue(forKey: sessionId)
+        generations[sessionId] = nil
+        QuestionLog.note(
+            "resolve", session: sessionId,
+            "answers=\(answers?.count ?? -1) hookWaiting=\(continuation != nil)"
+        )
         live.removeAll { $0.sessionId == sessionId }
         selections[sessionId] = nil
         freeText[sessionId] = nil
