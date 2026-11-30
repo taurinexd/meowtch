@@ -60,6 +60,9 @@ final class NotchPanelController {
         QuestionStore.shared.onArrival = { [weak self] in
             self?.focusInterrupt()
         }
+        QuestionStore.shared.onSelect = { [weak self] in
+            self?.panel.makeKey()
+        }
         QuestionStore.shared.onResolve = { [weak self] in
             self?.returnKeyboardFocus()
             self?.collapseIfNoInterrupt()

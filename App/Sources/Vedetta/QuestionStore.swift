@@ -44,26 +44,38 @@ final class QuestionStore: ObservableObject {
         didSet { updateEnterMonitor() }
     }
 
+    /// Called when the user picks an option in the card. The controller
+    /// makes the notch panel key (without activating the app), so the Return
+    /// that follows lands in the card and never in the terminal behind it.
+    var onSelect: (() -> Void)?
+
     // MARK: - Enter-to-submit
 
     private var enterMonitor: Any?
 
-    /// A global Return monitor, live only while a question is pending, so
-    /// pressing Enter submits it just like clicking Invia — without the notch
-    /// panel ever taking focus. It fires only once every question is answered,
-    /// so a stray Enter elsewhere can't submit a half-filled prompt.
+    /// A LOCAL Return monitor, live only while a question is pending: Return
+    /// pressed in the notch panel submits like clicking Invia, and the event
+    /// is consumed. It used to be a global monitor, but a global monitor only
+    /// observes: the same Return also reached the app in front, and when that
+    /// was the session's terminal its native picker answered first with its
+    /// own highlighted option, so the notch choice was dropped.
     private func updateEnterMonitor() {
         if live.isEmpty {
             if let monitor = enterMonitor { NSEvent.removeMonitor(monitor); enterMonitor = nil }
         } else if enterMonitor == nil {
-            enterMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
-                guard event.keyCode == 36 || event.keyCode == 76 else { return }  // Return / keypad Enter
-                Task { @MainActor in
+            enterMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 36 || event.keyCode == 76,  // Return / keypad Enter
+                      event.window is NotchPanel else { return event }
+                let submitted = MainActor.assumeIsolated { () -> Bool in
                     let store = QuestionStore.shared
-                    if let ready = store.live.first(where: { store.canSubmit(sessionId: $0.sessionId) }) {
-                        store.submit(sessionId: ready.sessionId)
-                    }
+                    guard let ready = store.live.first(where: { store.canSubmit(sessionId: $0.sessionId) })
+                    else { return false }
+                    store.submit(sessionId: ready.sessionId)
+                    return true
                 }
+                // Not ready yet: let the free-text field see it (it advances
+                // a multi-question wizard).
+                return submitted ? nil : event
             }
         }
     }
@@ -188,6 +200,7 @@ final class QuestionStore: ObservableObject {
         }
         forSession[questionIndex] = chosen
         selections[sessionId] = forSession
+        onSelect?()
     }
 
     /// True once every question has an option chosen or a typed answer.

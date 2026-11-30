@@ -342,6 +342,18 @@ enum EventDispatcher {
             }
             return try? JSONSerialization.data(withJSONObject: ["pending": items])
 
+        case "questions":
+            let store = QuestionStore.shared
+            let live = store.live.map { item -> [String: Any] in
+                [
+                    "sessionId": item.sessionId,
+                    "prompts": item.questions.map(\.prompt),
+                    "canSubmit": store.canSubmit(sessionId: item.sessionId),
+                ]
+            }
+            let panelIsKey = NSApp.windows.contains { $0 is NotchPanel && $0.isKeyWindow }
+            return try? JSONSerialization.data(withJSONObject: ["live": live, "panelIsKey": panelIsKey])
+
         case "axdump":
             var options = AXTitleReader.Options()
             if let bundle = envelope["bundle"] as? String { options.bundleIdentifier = bundle }

@@ -794,3 +794,27 @@ l'unica perdita era l'avvio concorrente.
 Prova (stesso scenario sui due build: avvio, server fermato a mano, 4 comandi `usage`
 insieme sul socket): 0.1.9 installata lascia 4 server, il build con il fix 1, con le 4
 letture servite da quello.
+
+## Pass 14 — Risposta dal notch ignorata quando si preme Invio (2026-11-30)
+
+Sintomo (Matteo): «qualche volta, quando seleziono un'opzione dal notch e invio, non viene
+presa dalla sessione».
+
+**Causa.** L'Invio-per-inviare era un monitor **globale** (`addGlobalMonitorForEvents`): osserva
+il tasto ma non lo consuma. Cliccare un'opzione non rende key il pannello
+(`becomesKeyOnlyIfNeeded`), quindi lo stesso Invio arrivava anche all'app in primo piano. Se
+era il terminale della sessione, il picker nativo (disegnato in parallelo all'hook bloccato)
+rispondeva subito con la **sua** opzione evidenziata (la 1) e la risposta del notch, arrivata
+dopo via hook, veniva scartata. Per questo succedeva «qualche volta»: solo scegliendo
+un'opzione diversa dalla prima e premendo Invio col terminale della sessione davanti.
+
+**Prova A/B** (CLI 2.1.332, harness pty `scratchpad/askrace/run.py`, hook finto che risponde
+«Blue» dopo 6 s): senza tasti vince l'hook (`→ Blue · Allowed by PermissionRequest hook`);
+con Invio nel terminale 2 s dopo l'avvio dell'hook vince il picker (`→ Red`), l'hook viene
+ignorato.
+
+**Fix.** Clic su un'opzione → `QuestionStore.onSelect` → `panel.makeKey()` (pannello non
+attivante: l'app dell'utente resta attiva). Il monitor diventa **locale**, solo per eventi del
+`NotchPanel`, e consuma l'Invio quando la domanda è pronta; altrimenti lo lascia al campo di
+testo (avanza il wizard). Alla risoluzione `returnKeyboardFocus` restituisce la tastiera.
+Comando socket nuovo `questions` (domande live, `canSubmit`, `panelIsKey`) per le verifiche.
