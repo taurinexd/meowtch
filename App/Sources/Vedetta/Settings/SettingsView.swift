@@ -664,6 +664,7 @@ private struct SpriteFileRow: View {
 private struct SoundSettingsPage: View {
     @State private var enabled = !SoundEngine.shared.isMuted
     @AppStorage(SettingsKey.soundVolume) private var volume = 0.5
+    @AppStorage(SettingsKey.micMuteEnabled) private var micMute = false
 
     private static let events: [(SoundEngine.Event, String, String)] = [
         (.sessionStart, "Session Start", "New Claude or Codex session"),
@@ -705,6 +706,20 @@ private struct SoundSettingsPage: View {
                             .frame(width: 40, alignment: .trailing)
                     }
                 }
+            }
+        }
+
+        SettingsSection(
+            title: "Microphone",
+            footer: "Puts the microphone in the menu bar: click it, or press F18, to mute or unmute the default input. To use the dictation key (F5) instead, map it to F18 with hidutil."
+        ) {
+            SettingsRow(title: "Mute Key and Menu Bar Icon") {
+                Toggle("", isOn: $micMute)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .onChange(of: micMute) { _, _ in
+                        MicStatusItemController.shared.applySetting()
+                    }
             }
         }
 

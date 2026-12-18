@@ -32,7 +32,7 @@ final class CallCopilot: ObservableObject {
     }
 
     private var engine: ClaudeCallEngine?
-    private var hotKey: CallHotKey?
+    private var hotKey: GlobalHotKey?
     private var ticker: Task<Void, Never>?
     private var turns = CallTurns()
     private var answered: [String] = []
@@ -91,7 +91,7 @@ final class CallCopilot: ObservableObject {
             }
         }
 
-        let hotKey = CallHotKey { CallCopilot.shared.answerNow() }
+        let hotKey = GlobalHotKey { CallCopilot.shared.answerNow() }
         hotKey.register()
         self.hotKey = hotKey
         ticker = Task { [weak self] in

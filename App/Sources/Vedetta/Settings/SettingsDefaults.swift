@@ -29,6 +29,8 @@ enum SettingsKey {
     static let callSuggestionsEnabled = "callSuggestionsEnabled"
     /// Folder whose `.meowtch/client.md` feeds the suggestions (path).
     static let callClientFolder = "callClientFolder"
+    /// The microphone in the menu bar and its mute key (F18).
+    static let micMuteEnabled = "micMuteEnabled"
     // Pre-existing keys, listed for the single source of truth:
     // "showSessionMetadata" (SessionMetadataPresentation.defaultsKey),
     // "panelDisplayExternal", "soundsMuted", "codexApprovalMode",
@@ -53,6 +55,7 @@ enum SettingsDefaults {
             SettingsKey.updateConsentAsked: false,
             SettingsKey.soundVolume: 0.5,
             SettingsKey.callSuggestionsEnabled: false,
+            SettingsKey.micMuteEnabled: false,
         ])
     }
 }

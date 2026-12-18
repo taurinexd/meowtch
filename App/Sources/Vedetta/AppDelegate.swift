@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panelController = NotchPanelController(store: store)
         self.panelController = panelController
         statusItemController = StatusItemController(panelController: panelController)
+        MicStatusItemController.shared.applySetting()
         panelController.show()
 
         if !ProcessInfo.processInfo.arguments.contains("--mock") {

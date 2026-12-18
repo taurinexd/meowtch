@@ -827,3 +827,11 @@ Comando socket nuovo `questions` (domande live, `canSubmit`, `panelIsKey`) per l
 - Punto debole trovato: se Claude Code chiude il bridge mentre la domanda è aperta, la scheda restava nel notch e «Invia» scriveva su una connessione chiusa, senza errore.
 - Fix: `EventServer` controlla ogni secondo la chiusura del peer (kqueue `EVFILT_WRITE` + `EV_EOF`; POLLHUP non distingue half-close da close) e annulla il task; `QuestionStore.awaitAnswer` reagisce all'annullamento togliendo la scheda. Provato: bridge ucciso → scheda tolta in 2 s.
 - Traccia: `~/.vedetta/logs/questions.log` (solo metadati: arrive, select, resolve, dismiss con evento/tool/agent, reply-allow/empty, reply-not-delivered). Al prossimo caso si legge da lì.
+
+## Microfono nella barra dei menu (2026-12-18)
+- Richiesta di Matteo: mute del microfono con un tasto e icona fissa che mostra lo stato (i Comandi rapidi mostrano l'icona solo durante l'esecuzione; la scorciatoia salvata come 🌐F18 non scattava col tasto rimappato).
+- `GlobalHotKey` (ex `CallHotKey`): un solo handler Carbon che smista per id dell'hotkey, così CALL (⌥ Space) e microfono (F18) convivono. Prima il secondo handler avrebbe consumato l'evento dell'altro.
+- `MicrophoneMute`: mute CoreAudio del device di input predefinito (`kAudioDevicePropertyMute`, scope input); se manca, volume a 0 con livello salvato. Muto = interruttore acceso O volume 0. Listener su device predefinito, mute e volume.
+- `MicStatusItemController`: icona `mic.fill` (template) / `mic.slash.fill` rossa (palette, non template: la barra ignora `contentTintColor`). Clic o F18 = toggle. Interruttore in Settings → Sound → Microphone (`micMuteEnabled`, default off).
+- F5 (tasto dettatura) → F18 con `hidutil` (Src 0xC000000CF → Dst 0x70000006D), persistente via LaunchAgent `com.matteo.dictation-key-to-f18` sulla macchina di Matteo; non fa parte dell'app.
+- Verificato: F18 simulato (System Events key code 79) alterna mute 1↔0 sul «Microfono MacBook Pro», icona rossa barrata ↔ normale in screenshot. Da verificare: F5 fisico, clic sull'icona, cambio device.
